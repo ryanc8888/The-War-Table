@@ -1,0 +1,363 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>The War Table</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+/* layout: a staff-room map table with a dossier of orders beside it */
+:root{color-scheme:light;--table:#2f3a36;--paper:#e6ddc4;--sheet:#f2ecda;--ink:#26231c;--soft:#6b6454;--line:#b9ad8d;--blue:#1f4e86;--red:#a32e22;
+--display:'IM Fell English SC',Georgia,serif;--body:'Source Sans 3',system-ui,sans-serif}
+*{box-sizing:border-box}
+body{background:var(--table);color:var(--ink);font:15px/1.4 var(--body);padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font:400 30px/1 var(--display);color:var(--sheet);margin:0 0 10px;letter-spacing:.02em}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;max-width:1400px;margin:auto}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.map,.dossier{min-width:0;background:var(--sheet);border:1px solid var(--line);box-shadow:0 8px 24px #0006}
+.head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+#title{font:22px var(--display)}
+.tally{font-weight:700;font-variant-numeric:tabular-nums}.b{color:var(--blue)}.r{color:var(--red)}
+#bar{display:flex;height:6px;background:var(--red)}#barB{background:var(--blue);width:50%}
+canvas{display:block;width:100%;aspect-ratio:1000/640;background:var(--paper);touch-action:none;cursor:crosshair}
+.controls{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--line);align-items:center}
+button,select{font:600 14px var(--body);background:var(--paper);color:var(--ink);border:1px solid var(--soft);padding:5px 11px;cursor:pointer;max-width:100%}
+button:hover{background:#d8cca9}button:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+button.go{background:var(--ink);color:var(--sheet);min-width:130px}
+button[aria-pressed=true]{background:var(--ink);color:var(--sheet)}
+#log{padding:6px 12px 10px;min-height:76px;color:var(--soft);font-style:italic}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr)}
+.tabs button{border-width:0 0 2px;padding:10px 4px}
+.pane{padding:10px 12px;max-height:660px;overflow:auto}
+.pane select{width:100%;margin-bottom:8px}
+h3{font:18px var(--display);margin:12px 0 4px;border-bottom:1px solid var(--line)}
+.row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:center;padding:3px 0}
+.row small{display:block;color:var(--soft);font-size:12px;line-height:1.2}
+.row canvas{width:34px;height:22px;aspect-ratio:auto;background:none;cursor:default}
+.step{display:flex;align-items:center;gap:3px}.step button{padding:2px 9px}.step b{width:22px;text-align:center;font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0 8px}
+p{margin:6px 0}
+</style>
+<h1>The War Table</h1>
+<div class="wrap">
+ <section class="map">
+  <div class="head"><span id="title"></span><span class="tally"><span class="b" id="nb"></span> &nbsp;vs&nbsp; <span class="r" id="nr"></span></span></div>
+  <div id="bar"><div id="barB"></div></div>
+  <canvas id="c" width="1000" height="640" aria-label="Battle map"></canvas>
+  <div class="controls">
+   <button class="go" id="go">Begin battle</button><button id="reset">Reset</button>
+   <button data-sp="1" aria-pressed="true">1×</button><button data-sp="2">2×</button><button data-sp="4">4×</button>
+   <button id="swap">Switch sides</button><button id="tidy">Re-form lines</button><button id="edge" aria-pressed="true" title="Gives the historical winner its advantage in leadership, surprise or training">History's edge: on</button>
+  </div>
+  <div id="log" aria-live="polite"></div>
+ </section>
+ <aside class="dossier">
+  <div class="tabs"><button data-tab="battles" aria-pressed="true">Battles</button><button data-tab="blue">Your army</button><button data-tab="red">Enemy</button></div>
+  <div class="pane" id="pane"></div>
+ </aside>
+</div>
+<script>
+// [name, class(0 foot,1 mounted/soft,2 armour,3 air), men per block, speed, range, [vs foot,horse,armour,air], toughness, icon, role, note]
+const U={};const ERAS=[];
+function era(n){ERAS.push([n,[]])}
+function u(id,name,cls,men,spd,rng,pow,tough,icon,role,note,x){U[id]=Object.assign({id,name,cls,men,spd,rng,pow,tough,icon,role,note},x);ERAS[ERAS.length-1][1].push(id)}
+era('Ancient');
+u('warrior','Warband',0,500,30,0,[6,4,.1,0],.9,'inf','front','Cheap, fierce, breaks early');
+u('spear','Spearmen',0,500,24,0,[5,8,.15,0],1.2,'spear','front','Stops cavalry charges',{brace:1});
+u('legion','Legionaries',0,500,27,0,[8,6,.2,0],1.6,'inf','front','Heavy, disciplined foot',{elite:1});
+u('phalanx','Hoplite phalanx',0,600,19,0,[7.5,10,.15,0],1.9,'spear','front','Slow wall of spears',{brace:1,elite:1});
+u('archer','Archers',0,400,26,190,[3.2,3,.03,0],.7,'bow','second','Weak up close');
+u('chariot','Chariots',1,150,66,130,[6,5,.1,0],1,'cav','wing','Fast shooting platform',{charge:1});
+u('horse','Cavalry',1,300,70,0,[7.5,6,.15,0],1.2,'cav','wing','Charges hit double',{charge:1});
+u('horsebow','Horse archers',1,300,76,150,[3.4,3,.05,0],.9,'cavbow','wing','Shoots and keeps away',{kite:1});
+u('elephant','War elephants',1,30,40,0,[10,9,.5,0],2,'ele','front','Terrifying, can panic',{charge:1});
+era('Medieval and gunpowder');
+u('knight','Knights',1,250,60,0,[10,9,.3,0],2,'cav','wing','Armoured shock cavalry',{charge:1,elite:1});
+u('menatarms','Men-at-arms',0,400,22,0,[8,7,.3,0],2,'inf','front','Armoured on foot',{elite:1});
+u('longbow','Longbowmen',0,400,25,240,[4,4.6,.05,0],.8,'bow','second','Long reach, deadly to horses');
+u('pike','Pikemen',0,600,20,0,[6,11,.2,0],1.4,'spear','front','Cavalry should not try',{brace:1});
+u('musket','Musketeers',0,500,25,125,[5,5,.1,0],1,'gun','front','Volley fire in line');
+u('samurai','Samurai',0,300,32,0,[9,7,.2,0],1.6,'inf','front','Elite swordsmen',{elite:1});
+u('cannon','Field cannon',0,100,10,360,[4.5,4.5,2,0],.6,'art','back','Long range, helpless if reached',{blast:26});
+u('rifle','Riflemen (1800s)',0,500,28,160,[5.5,5.5,.2,0],1.1,'gun','front','Accurate line fire');
+era('World wars');
+u('infantry','Infantry (1914–45)',0,150,26,150,[5,5,.5,.15],1.5,'inf','front','Holds ground, digs in');
+u('mg','Machine-gun team',0,40,14,220,[10,12,.2,.4],1.1,'mg','second','Mows down open charges');
+u('atgun','Anti-tank gun',0,40,12,260,[1.5,2,9,0],.9,'at','second','Ambushes armour');
+u('howitzer','Artillery',0,100,8,600,[4,4,2.5,0],.6,'art','back','Shells the whole map',{blast:34});
+u('ltank','Light tank (WWI/early)',2,12,28,170,[6,6,3,0],5,'arm','front','Early armour');
+u('sherman','Sherman / T-34',2,12,46,210,[6,7,6,0],8,'arm','wing','Workhorse tank');
+u('tiger','Tiger heavy tank',2,8,30,270,[6,7,10,0],14,'arm','front','Thick armour, big gun',{elite:1});
+u('fighter','Fighter-bomber',3,6,170,110,[5,8,4,6],1.2,'air','air','Strafes ground and planes',{blast:20});
+era('Cold War to today');
+u('modinf','Modern infantry',0,120,28,170,[7,7,2,.4],2,'inf','front','Rifles plus rocket launchers');
+u('specops','Special forces',0,40,40,180,[10,9,3,.5],2.6,'sof','wing','Small and very hard to break',{elite:1});
+u('militia','Insurgents',0,100,30,140,[4,5,1.4,.15],1.3,'inf','front','Hides well in towns');
+u('technical','Armed pickups',1,20,85,170,[6,6,.8,.5],.9,'mot','wing','Fast and fragile');
+u('apc','IFV (Bradley / BMP)',2,12,55,210,[7,8,4,.8],5,'ifv','front','Carries fire forward');
+u('t72','T-72 tank',2,10,45,250,[6,8,8,0],10,'arm','front','Russian and Iraqi mainstay');
+u('abrams','Abrams / Leopard 2',2,10,50,300,[7,9,12,0],18,'arm','wing','NATO main battle tank',{elite:1});
+u('atgm','Javelin team',0,20,26,300,[.8,1,13,1],1.2,'at','second','Tank killer');
+u('rocket','Rocket artillery',1,18,30,700,[6,6,3,0],.8,'art','back','Saturates an area',{blast:55});
+u('sam','Air defence',1,30,25,380,[.5,1,.3,14],1.2,'aa','back','Clears the sky');
+u('heli','Attack helicopter',3,4,90,230,[7,9,11,1],1.4,'heli','air','Hunts armour');
+u('jet','Strike jet',3,4,230,170,[8,10,9,7],2,'air','air','Fast passes, big bombs',{blast:30,elite:1});
+u('drone','FPV drone swarm',3,40,100,60,[6,8,10,.5],.55,'drone','air','Cheap and lethal to armour');
+
+// terrain: [kind,x,y,w,h]
+const T={river:[['water',485,0,34,270],['water',485,350,34,290]],hillR:[['hill',640,140,200,360]],hillB:[['hill',160,140,200,360]],woods:[['wood',300,0,420,130],['wood',300,510,420,130]],town:[['town',430,190,160,260]],open:[]};
+// [era, name, year, blue name, red name, blue army, red army, terrain, historical outcome, note, blueOrder, redOrder]
+const B=[
+['Ancient','Kadesh','1274 BC','Egypt','Hittites','chariot:4 spear:4 archer:3','chariot:6 spear:4 archer:2','river','Both sides claimed victory; it ended in stalemate.','Probably the largest chariot battle on record.'],
+['Ancient','Marathon','490 BC','Athens','Persia','phalanx:7','spear:7 archer:5 horse:1','open','Athens won.','Hoplites closed fast to get through the arrows.'],
+['Ancient','Thermopylae','480 BC','Greeks','Persia','phalanx:3','spear:8 warrior:6 archer:4 horse:2',[['water',0,430,1000,210],['rock',0,0,1000,230]],'Persia won after finding a path around the pass.','A narrow pass cancels numbers.','hold'],
+['Ancient','Gaugamela','331 BC','Macedon','Persia','phalanx:5 horse:4 archer:2','spear:7 horse:5 chariot:3 horsebow:2 elephant:1','open','Alexander won.','Heavily outnumbered, he struck at the centre.'],
+['Ancient','Cannae','216 BC','Carthage','Rome','warrior:5 spear:2 horse:4','legion:10 horse:2','open','Hannibal won by double envelopment.','Try Flank and let the centre bend.','flank'],
+['Ancient','Zama','202 BC','Rome','Carthage','legion:6 horse:4 archer:1','warrior:5 spear:3 elephant:3 horse:1','open','Rome won.','Scipio blunted the elephants and won the cavalry fight.'],
+['Ancient','Teutoburg Forest','AD 9','Germanic tribes','Rome','warrior:11 archer:3','legion:7 archer:1 horse:1','woods','The tribes won; three legions were lost.','An ambush in bad ground.'],
+['Ancient','Adrianople','378','Goths','Rome','warrior:7 horse:5 archer:2','legion:7 horse:3 archer:2','hillB','The Goths won; Emperor Valens died.','Returning Gothic cavalry hit the Roman flank.'],
+['Medieval','Tours','732','Franks','Umayyads','menatarms:5 spear:7','horse:7 horsebow:2 archer:2','hillB','The Franks won.','Foot soldiers held firm on higher ground.','hold'],
+['Medieval','Hastings','1066','Normans','Saxons','menatarms:3 knight:3 archer:4','spear:6 menatarms:3 warrior:2','hillR','The Normans won.','William fought uphill against a shield wall.','charge','hold'],
+['Medieval','Hattin','1187','Ayyubids','Crusaders','horsebow:7 horse:3 spear:3','knight:4 menatarms:3 spear:3 archer:2','hillR','Saladin won.','Thirst and harassment wore the Crusaders down.'],
+['Medieval','Mohi','1241','Mongols','Hungary','horsebow:8 horse:4 cannon:1','knight:4 spear:5 archer:2','river','The Mongols won.','Mobility and encirclement.','flank'],
+['Medieval','Agincourt','1415','England','France','longbow:7 menatarms:3','knight:7 menatarms:6 archer:1','woods','England won.','Mud and a narrow front favoured the longbow.','hold'],
+['Gunpowder','Constantinople','1453','Ottomans','Byzantium','cannon:4 warrior:6 musket:2 horse:2','menatarms:4 archer:3 spear:2 cannon:1',[['rock',560,0,30,240],['rock',560,400,30,240]],'The Ottomans took the city.','Great bombards against ancient walls.'],
+['Gunpowder','Nagashino','1575','Oda–Tokugawa','Takeda','musket:5 spear:3 samurai:2','horse:7 samurai:4','river','Oda and Tokugawa won.','Guns behind obstacles met cavalry.','hold'],
+['Gunpowder','Sekigahara','1600','Eastern Army','Western Army','samurai:5 spear:4 musket:3 horse:2','samurai:4 spear:4 musket:3 horse:2','hillR','The Tokugawa-led East won.','Defections decided it.'],
+['Gunpowder','Austerlitz','1805','France','Austria and Russia','musket:7 horse:3 cannon:3','musket:9 horse:3 cannon:3','hillR','Napoleon won.','He baited the allies off the heights.'],
+['Gunpowder','Waterloo','1815','Britain and Prussia','France','rifle:7 horse:2 cannon:2','musket:7 knight:2 horse:2 cannon:4','hillB','The allies won.','Hold until the Prussians arrive.','hold'],
+['Gunpowder','Gettysburg','1863','Union','Confederacy','rifle:8 cannon:4','rifle:8 cannon:2 horse:1','hillB','The Union won.','Frontal assault against high ground failed.','hold'],
+['Gunpowder','Isandlwana','1879','Britain','Zulu Kingdom','rifle:3 cannon:1','warrior:18','open','The Zulu army won.','Modern rifles, badly deployed, were overrun.'],
+['World wars','The Somme (first day)','1916','Germany','Britain and France','infantry:5 mg:5 howitzer:2','infantry:12 howitzer:3','open','Britain took very heavy losses for little ground.','Advancing into machine guns.','hold'],
+['World wars','Cambrai','1917','Britain','Germany','ltank:7 infantry:5 howitzer:2','infantry:6 mg:3 howitzer:2 atgun:1','open','Early British gains were largely retaken.','Massed tanks make their mark.'],
+['World wars','El Alamein','1942','Britain and allies','Germany and Italy','sherman:6 infantry:6 howitzer:3 fighter:1','sherman:3 tiger:1 infantry:4 atgun:3 howitzer:2','open','The allies won.','Material superiority in the desert.'],
+['World wars','Stalingrad','1942–43','Soviet Union','Germany','infantry:10 mg:2 sherman:3 howitzer:2','infantry:7 mg:3 sherman:3 fighter:2','town','The Soviets won and trapped the German 6th Army.','Street fighting.'],
+['World wars','Kursk','1943','Soviet Union','Germany','sherman:9 atgun:4 infantry:5 howitzer:3 fighter:1','tiger:4 sherman:4 infantry:4 howitzer:2 fighter:2','open','The Soviets won.','One of the largest tank battles ever.','hold'],
+['World wars','Normandy landings','1944','Western Allies','Germany','infantry:11 sherman:3 fighter:3 howitzer:2','mg:5 infantry:3 atgun:2 howitzer:2',[['water',0,0,150,640]],'The allies secured the beaches.','Cross open ground under fire.'],
+['Cold War','Golan Heights','1973','Israel','Syria','abrams:3 modinf:2 howitzer:1 jet:1','t72:9 apc:4 howitzer:2 sam:1','hillB','Israel held and counter-attacked.','Few tanks on good ground against many. Unit types are stand-ins.','hold'],
+['Cold War','Ia Drang','1965','United States','North Vietnam','modinf:4 specops:1 howitzer:2 heli:2','militia:12 mg:1','woods','Both sides claimed success.','Air mobility against close assault.','hold'],
+['Modern','73 Easting','1991','US-led coalition','Iraq','abrams:5 apc:4','t72:9 apc:3 modinf:2','open','A lopsided coalition victory.','Thermal sights and long reach.'],
+['Modern','Baghdad','2003','United States','Iraq','abrams:5 apc:4 modinf:3 jet:2 heli:2','t72:4 militia:6 technical:3 sam:2','town','US forces took the city.','Armoured thrusts into a capital.'],
+['Modern','Fallujah','2004','US and Iraqi forces','Insurgents','modinf:7 specops:2 abrams:2 heli:1','militia:12 mg:2 technical:2','town','The coalition retook the city.','Dense urban combat.'],
+['Modern','Hostomel and Kyiv','2022','Ukraine','Russia','modinf:8 atgm:6 howitzer:2 drone:2 sam:2','t72:6 apc:5 modinf:3 heli:3 rocket:1','woods','Russia withdrew from the Kyiv region.','Anti-tank teams against columns.','hold'],
+['Modern','Vuhledar','2023','Ukraine','Russia','modinf:4 atgm:3 howitzer:3 drone:3','t72:6 apc:5 modinf:3','town','Ukraine repelled the armoured assaults with heavy Russian losses.','Columns under drones and artillery.','hold'],
+['Modern','Bakhmut','2022–23','Russia','Ukraine','militia:9 modinf:5 rocket:2 howitzer:3','modinf:6 mg:3 drone:2 howitzer:2','town','Russia took the ruined city at very high cost.','Months of attrition.'],
+['Modern','What if: NATO vs Russia','hypothetical','NATO','Russia','abrams:5 apc:4 modinf:4 atgm:2 jet:2 heli:1 sam:1','t72:8 apc:5 modinf:5 rocket:2 jet:1 heli:2 sam:2 drone:2','woods','This never happened. It is a toy matchup, not a forecast.','Invented forces.']
+];
+
+let edgeOn=true,EDGE={"Marathon": ["Athens", 1.25], "Gaugamela": ["Macedon", 2.2], "Cannae": ["Carthage", 2.2], "Zama": ["Rome", 1.25], "Teutoburg Forest": ["Germanic tribes", 1.5], "Adrianople": ["Goths", 1.25], "Tours": ["Franks", 1.5], "Hattin": ["Ayyubids", 1.25], "Agincourt": ["England", 2.2], "Nagashino": ["Oda–Tokugawa", 1.8], "Austerlitz": ["France", 2.2], "Waterloo": ["Britain and Prussia", 1.25], "The Somme (first day)": ["Germany", 1.5], "Stalingrad": ["Soviet Union", 1.8], "Kursk": ["Soviet Union", 1.8], "Golan Heights": ["Israel", 2.7], "Hostomel and Kyiv": ["Ukraine", 2.2], "Vuhledar": ["Ukraine", 1.5], "Bakhmut": ["Russia", 1.25]};
+const $=s=>document.querySelector(s),cv=$('#c'),g=cv.getContext('2d');
+let army=[],units=[],fx=[],marks=[],terrain=[],cur=B[4],sides={},orders={0:'charge',1:'charge'},running=false,started=false,over=false,speed=1,time=0,quiet=0,tab='battles',drag=null,lost=[0,0],placeType=null,logs=[],swapped=false;
+const COL=['#1f4e86','#a32e22'];
+function log(t){logs.unshift(t);logs.length=Math.min(logs.length,3);$('#log').innerHTML=logs.map((l,i)=>`<div style="opacity:${1-i*.28}">${l}</div>`).join('')}
+function parse(s,side){const a=[];s.split(' ').forEach(p=>{const[t,n]=p.split(':');for(let i=0;i<+n;i++)a.push({t,side,x:0,y:0})});return a}
+function deploy(side){
+ const left=(side===0)!==swapped?true:false;const mine=army.filter(a=>a.side===side);
+ const cols={front:330,second:255,wing:300,back:110,air:55};
+ // tight ground (a pass, a beach) narrows or shifts the line
+ const narrow=cur[1]==='Thermopylae',top=narrow?240:30,bot=narrow?420:610;
+ for(const role in cols){const l=mine.filter(a=>U[a.t].role===role);if(!l.length)continue;
+  const per=narrow?4:role==='wing'?10:11;
+  l.forEach((a,i)=>{const col=Math.floor(i/per),n=Math.min(per,l.length-col*per),j=i%per;
+   let x=cols[role]-col*42,y;
+   if(role==='wing'&&!narrow){const upper=j%2===0,k=Math.floor(j/2);y=upper?55+k*40:585-k*40}
+   else y=(top+bot)/2+(j-(n-1)/2)*Math.min(role==='front'?44:56,(bot-top)/n);
+   if(cur[1]==='Normandy landings'&&left)x+=70;
+   a.x=left?Math.max(20,x):1000-Math.max(20,x);a.y=y})}
+}
+function load(b){cur=b;swapped=false;sides={0:b[3],1:b[4]};army=[...parse(b[5],0),...parse(b[6],1)];terrain=typeof b[7]==='string'?T[b[7]]:b[7];orders={0:b[10]||'charge',1:b[11]||'charge'};deploy(0);deploy(1);reset();logs=[];log(`${b[1]}, ${b[2]}. ${b[9]}`)}
+function reset(){running=started=over=false;time=quiet=0;fx=[];marks=[];lost=[0,0];
+ units=army.map(a=>({a,u:U[a.t],side:a.side,x:a.x,y:a.y,hp:100,dir:a.x<500?0:Math.PI,cool:0,hit:0,order:null,rout:false,dead:false,charged:0,seed:Math.random()*6}));
+ $('#go').textContent='Begin battle';ui()}
+function inT(x,y,k){return terrain.some(t=>t[0]===k&&(k==='hill'||k==='wood'?((x-t[1]-t[3]/2)/(t[3]/2))**2+((y-t[2]-t[4]/2)/(t[4]/2))**2<1:x>t[1]&&x<t[1]+t[3]&&y>t[2]&&y<t[2]+t[4]))}
+function move(s,tx,ty,dt,away){
+ let a=Math.atan2(ty-s.y,tx-s.x)+(away?Math.PI:0),v=s.u.spd*(s.rout?1.2:1);
+ const air=s.u.cls===3;
+ if(!air){if(inT(s.x,s.y,'water'))v*=.35;if(inT(s.x,s.y,'wood'))v*=s.u.cls?0.45:.75;if(inT(s.x,s.y,'town')&&s.u.cls)v*=.6;
+  for(const o of [0,.7,-.7,1.4,-1.4,2.2,-2.2]){const nx=s.x+Math.cos(a+o)*16,ny=s.y+Math.sin(a+o)*16;if(!inT(nx,ny,'rock')){a+=o;break}}}
+ const nx=s.x+Math.cos(a)*v*dt,ny=s.y+Math.sin(a)*v*dt;
+ if(air||!inT(nx,ny,'rock')){s.x=nx;s.y=ny}s.dir=a;
+ if(!s.rout){s.x=Math.max(14,Math.min(986,s.x));s.y=Math.max(14,Math.min(626,s.y))}
+}
+function hurt(s,t,amt){
+ if(t.dead)return;let d=amt/t.u.tough;
+ if(edgeOn&&EDGE[cur[1]]&&sides[s.side]===EDGE[cur[1]][0])d*=EDGE[cur[1]][1];
+ if(t.u.cls!==3){if(inT(t.x,t.y,'hill'))d*=.75;if(inT(t.x,t.y,'wood'))d*=.75;if(inT(t.x,t.y,'town'))d*=t.u.cls?.9:.6;if(inT(t.x,t.y,'water'))d*=1.35}
+ if(orders[t.side]==='hold'&&!t.moving)d*=.8;
+ d=Math.min(d,t.hp);t.hp-=d;t.hit=.15;quiet=0;lost[t.side]+=d/100*t.u.men;
+ const breakAt=t.u.elite?14:30;
+ if(t.hp<=0){t.dead=true;marks.push([t.x,t.y,t.side]);log(`<span class="${t.side?'r':'b'}">${sides[t.side]}</span> ${t.u.name.toLowerCase()} destroyed.`)}
+ else if(!t.rout&&t.hp<breakAt&&t.u.cls!==3){t.rout=true;log(`<span class="${t.side?'r':'b'}">${sides[t.side]}</span> ${t.u.name.toLowerCase()} break and run!`);
+  units.forEach(o=>{if(o!==t&&o.side===t.side&&!o.dead&&!o.u.elite&&Math.hypot(o.x-t.x,o.y-t.y)<70)o.hp=Math.max(1,o.hp-4)})}
+}
+function step(dt){
+ time+=dt;quiet+=dt;
+ const live=units.filter(s=>!s.dead);
+ for(const s of live){
+  if(s.dead)continue;s.hit-=dt;s.cool-=dt;s.moving=false;
+  if(s.rout){move(s,s.a.x<500?-60:1060,s.y,dt);s.moving=true;if(s.x<0||s.x>1000)s.dead=true;continue}
+  let tg=null,best=1e9,d=0;
+  for(const e of live){if(e.side===s.side||e.dead||e.rout)continue;const p=s.u.pow[e.u.cls];if(p<=0)continue;
+   if(!s.u.rng&&e.u.cls===3)continue;const dist=Math.hypot(e.x-s.x,e.y-s.y),score=dist/Math.pow(p,.7);if(score<best){best=score;tg=e;d=dist}}
+  let reach=s.u.rng||26;if(s.u.rng&&inT(s.x,s.y,'hill'))reach*=1.15;
+  // a nearby enemy in contact always gets fought
+  let near=live.find(e=>e.side!==s.side&&!e.dead&&e.u.cls!==3&&Math.hypot(e.x-s.x,e.y-s.y)<26);
+  if(s.order){if(Math.hypot(s.order[0]-s.x,s.order[1]-s.y)<12)s.order=null;else if(!near||s.u.cls===3){move(s,...s.order,dt);s.moving=true}}
+  if(!tg)continue;
+  if(!s.order&&!s.moving){
+   const o=orders[s.side];
+   if(s.u.kite&&d<reach*.55){move(s,tg.x,tg.y,dt,true);s.moving=true}
+   else if(d>reach*.92){
+    let go=o!=='hold'||d<(s.u.rng?reach:90)||time>45||s.u.cls===3;
+    if(go){let tx=tg.x,ty=tg.y;
+     if(o==='flank'&&s.u.role==='wing'&&Math.abs(tg.x-s.x)>110){ty=s.a.y<320?30:610;tx=tg.x+(s.a.x<500?60:-60)}
+     move(s,tx,ty,dt);s.moving=true}
+   } else s.dir=Math.atan2(tg.y-s.y,tg.x-s.x);
+  }
+  if(s.u.cls===3&&s.u.spd>150&&!s.moving){s.x+=Math.cos(time*3+s.seed)*90*dt;s.y+=Math.sin(time*3+s.seed)*90*dt}
+  const str=.35+.65*s.hp/100;
+  const melee=near&&(!s.u.rng||s.u.cls!==3);
+  if(melee){
+   let p=s.u.rng?Math.max(1.5,s.u.pow[near.u.cls]*.6):s.u.pow[near.u.cls];
+   if(s.u.charge&&!s.charged){s.charged=time+3}
+   if(s.charged>time&&!near.u.brace)p*=2;
+   if(near.u.brace&&s.u.charge)p*=.7;
+   hurt(s,near,p*str*dt*(.7+Math.random()*.6));
+   if(Math.random()<dt*5)fx.push({k:'clash',x:(s.x+near.x)/2+Math.random()*10-5,y:(s.y+near.y)/2+Math.random()*10-5,t:.25,m:.25});
+  } else if(s.u.rng&&d<=reach&&s.cool<=0){
+   const every=s.u.blast&&s.u.cls!==3?2.2:.8;s.cool=every*(.8+Math.random()*.4);
+   const dmg=s.u.pow[tg.u.cls]*str*every;
+   if(s.u.blast){const ft=.15+d/900;fx.push({k:'shell',x:s.x,y:s.y,tx:tg.x+Math.random()*24-12,ty:tg.y+Math.random()*24-12,t:ft,m:ft,dmg,s,r:s.u.blast,tg})}
+   else{hurt(s,tg,dmg);fx.push({k:s.u.icon==='bow'||s.u.icon==='cavbow'?'arrow':'shot',x:s.x,y:s.y,tx:tg.x+Math.random()*16-8,ty:tg.y+Math.random()*16-8,t:.22,m:.22,c:COL[s.side]})}
+  }
+ }
+ // keep blocks from stacking
+ for(let i=0;i<live.length;i++)for(let j=i+1;j<live.length;j++){const a=live[i],b=live[j];if((a.u.cls===3)||(b.u.cls===3))continue;
+  const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;if(d<24){const k=(24-d)/d*.25;a.x-=dx*k;a.y-=dy*k;b.x+=dx*k;b.y+=dy*k}}
+ const f=[0,1].map(i=>units.some(s=>s.side===i&&!s.dead&&!s.rout));
+ if(!f[0]||!f[1]||quiet>25||time>240)finish(f);
+}
+function strength(i){return units.reduce((n,s)=>n+(s.side===i&&!s.dead&&!s.rout?s.hp:0),0)}
+function finish(f){over=true;running=false;
+ const start=[0,1].map(i=>100*army.filter(a=>a.side===i).length),r=[0,1].map(i=>strength(i)/(start[i]||1));
+ const w=f[0]&&!f[1]?0:f[1]&&!f[0]?1:Math.abs(r[0]-r[1])<.08?-1:r[0]>r[1]?0:1;
+ over={w,text:w<0?'Stalemate':`Victory for ${sides[w]}`};
+ log(`In history: ${cur[8]}`);log(`Losses: ${sides[0]} ${fmt(lost[0])}, ${sides[1]} ${fmt(lost[1])}.`);log(`<b>${over.text}.</b>`);
+ $('#go').textContent='Fight again'}
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+
+function icon(c,k,col){c.strokeStyle=col;c.fillStyle=col;c.lineWidth=1.6;c.beginPath();
+ const L=(a,b,d,e)=>{c.moveTo(a,b);c.lineTo(d,e)};
+ if(k==='inf'||k==='sof'){L(-13,-8,13,8);L(-13,8,13,-8);if(k==='sof'){c.stroke();c.beginPath();c.arc(0,0,3,0,7);c.fill()}}
+ else if(k==='spear'){L(-7,8,-7,-6);L(0,8,0,-6);L(7,8,7,-6);L(-10,-3,-7,-7);L(-7,-7,-4,-3);L(-3,-3,0,-7);L(0,-7,3,-3);L(4,-3,7,-7);L(7,-7,10,-3)}
+ else if(k==='bow'){c.arc(-3,0,7,-1.3,1.3);c.moveTo(-8,0);c.lineTo(10,0);L(6,-3,10,0);L(10,0,6,3)}
+ else if(k==='cav'){L(-13,8,13,-8)}
+ else if(k==='cavbow'){L(-13,8,13,-8);c.moveTo(8,4);c.arc(6,4,2,0,7)}
+ else if(k==='ele'){c.arc(-2,-1,6,0,7);L(4,-1,8,7)}
+ else if(k==='gun'){L(-13,8,13,-8);L(-13,-8,13,8);L(0,-8,0,8)}
+ else if(k==='mg'){L(0,7,0,-7);L(-4,-3,0,-7);L(0,-7,4,-3);L(-6,7,6,7)}
+ else if(k==='art'){c.arc(0,0,4,0,7);c.fill()}
+ else if(k==='at'){L(-13,8,0,-8);L(0,-8,13,8)}
+ else if(k==='arm'){c.ellipse(0,0,9,5,0,0,7)}
+ else if(k==='ifv'){c.ellipse(0,0,9,5,0,0,7);L(-13,-8,13,8);L(-13,8,13,-8)}
+ else if(k==='mot'){L(-13,8,13,-8);c.moveTo(-3,6);c.arc(-5,6,2,0,7);c.moveTo(9,6);c.arc(7,6,2,0,7)}
+ else if(k==='aa'){c.arc(0,8,11,Math.PI,0)}
+ else if(k==='air'){L(-9,0,9,0);L(2,0,-4,-7);L(2,0,-4,7)}
+ else if(k==='heli'){L(-9,-6,9,6);L(-9,6,9,-6);c.moveTo(3,0);c.arc(0,0,3,0,7)}
+ else if(k==='drone'){for(const[x,y]of[[-6,-4],[5,-2],[-2,5]]){c.moveTo(x-3,y-3);c.lineTo(x,y);c.lineTo(x+3,y-3)}}
+ c.stroke()}
+function block(c,s){
+ const col=COL[s.side];c.save();c.translate(s.x,s.y);
+ if(s.moving&&started){c.rotate(s.dir);c.fillStyle=col;c.globalAlpha=.8;c.beginPath();c.moveTo(29,0);c.lineTo(19,-7);c.lineTo(19,7);c.fill();c.rotate(-s.dir);c.globalAlpha=1}
+ if(s.rout)c.globalAlpha=.45;
+ if(s.u.cls===3){c.fillStyle='#0002';c.fillRect(-9,0,32,22);c.translate(0,-6)}
+ c.fillStyle=s.hit>0?'#fff':s.side?'#eecabf':'#c6d8ec';c.strokeStyle=col;c.lineWidth=2.2;
+ if(s.side){c.beginPath();c.rect(-16,-11,32,22)}else{c.beginPath();c.rect(-16,-11,32,22)}
+ c.fill();if(s.rout)c.setLineDash([4,3]);c.stroke();c.setLineDash([]);
+ icon(c,s.u.icon,col);
+ c.fillStyle='#0003';c.fillRect(-16,13,32,3);c.fillStyle=col;c.fillRect(-16,13,32*s.hp/100,3);c.restore()}
+const rnd=i=>{const x=Math.sin(i*91.7)*4375.8;return x-Math.floor(x)};
+function draw(){
+ g.fillStyle='#e6ddc4';g.fillRect(0,0,1000,640);
+ g.strokeStyle='#0000000f';g.lineWidth=1;g.beginPath();for(let x=100;x<1000;x+=100){g.moveTo(x,0);g.lineTo(x,640)}for(let y=80;y<640;y+=80){g.moveTo(0,y);g.lineTo(1000,y)}g.stroke();
+ for(const[k,x,y,w,h]of terrain){
+  if(k==='water'){g.fillStyle='#9fbcc4';g.fillRect(x,y,w,h);g.strokeStyle='#5f8794';g.strokeRect(x,y,w,h)}
+  if(k==='rock'){g.fillStyle='#b7a98a';g.fillRect(x,y,w,h);g.strokeStyle='#7b6c4d';g.beginPath();for(let i=0;i<w*h/900;i++){const a=x+6+rnd(i)*(w-18),b=y+10+rnd(i+999)*(h-14);g.moveTo(a,b);g.lineTo(a+6,b-8);g.lineTo(a+12,b)}g.stroke()}
+  if(k==='hill'){g.strokeStyle='#9a835066';for(let i=1;i>.3;i-=.22){g.beginPath();g.ellipse(x+w/2,y+h/2,w/2*i,h/2*i,0,0,7);g.stroke()}}
+  if(k==='wood'){g.fillStyle='#7d8f5a55';for(let i=0;i<110;i++){const r=Math.sqrt(rnd(i+y)),a=rnd(i+5+y)*7;g.beginPath();g.arc(x+w/2+Math.cos(a)*r*w/2,y+h/2+Math.sin(a)*r*h/2,7,0,7);g.fill()}}
+  if(k==='town'){g.fillStyle='#8a7e6855';for(let i=0;i<w;i+=32)for(let j=0;j<h;j+=32)g.fillRect(x+i+rnd(i+j)*6,y+j,14+rnd(i*j+1)*8,16)}
+ }
+ g.lineWidth=2;for(const[x,y,s]of marks){g.strokeStyle=COL[s]+'77';g.beginPath();g.moveTo(x-6,y-6);g.lineTo(x+6,y+6);g.moveTo(x+6,y-6);g.lineTo(x-6,y+6);g.stroke()}
+ for(const s of units)if(!s.dead&&s.order)arrow(s.x,s.y,...s.order,COL[s.side]);
+ for(const air of[false,true])for(const s of units)if(!s.dead&&(s.u.cls===3)===air)block(g,s);
+ for(const f of fx){const p=1-f.t/f.m;
+  if(f.k==='arrow'||f.k==='shot'){const l=f.k==='arrow'?.12:.3,a=Math.max(0,p-l);g.strokeStyle=f.k==='arrow'?'#26231c':'#d9730d';g.lineWidth=1.4;g.beginPath();g.moveTo(f.x+(f.tx-f.x)*a,f.y+(f.ty-f.y)*a);g.lineTo(f.x+(f.tx-f.x)*p,f.y+(f.ty-f.y)*p);g.stroke()}
+  if(f.k==='shell'){g.fillStyle='#26231c';g.beginPath();g.arc(f.x+(f.tx-f.x)*p,f.y+(f.ty-f.y)*p-Math.sin(p*3.14)*40,3,0,7);g.fill()}
+  if(f.k==='boom'){g.fillStyle=`rgba(217,115,13,${.55*(1-p)})`;g.beginPath();g.arc(f.x,f.y,f.r*(.3+p),0,7);g.fill();g.strokeStyle=`rgba(60,50,40,${1-p})`;g.stroke()}
+  if(f.k==='clash'){g.strokeStyle='#26231c';g.lineWidth=1.2;g.beginPath();g.moveTo(f.x-4,f.y-4);g.lineTo(f.x+4,f.y+4);g.moveTo(f.x+4,f.y-4);g.lineTo(f.x-4,f.y+4);g.stroke()}
+ }
+ if(drag&&started&&drag.to)arrow(drag.s.x,drag.s.y,...drag.to,COL[drag.s.side]);
+ if(over){g.fillStyle='#f2ecdaee';g.fillRect(200,270,600,90);g.strokeStyle='#26231c';g.strokeRect(206,276,588,78);g.fillStyle=over.w<0?'#26231c':COL[over.w];g.font="36px 'IM Fell English SC',serif";g.textAlign='center';g.fillText(over.text,500,328,560)}
+}
+function arrow(x,y,tx,ty,col){const a=Math.atan2(ty-y,tx-x);g.save();g.globalAlpha=.55;g.strokeStyle=g.fillStyle=col;g.lineWidth=6;g.beginPath();g.moveTo(x,y);g.lineTo(tx-Math.cos(a)*12,ty-Math.sin(a)*12);g.stroke();g.beginPath();g.moveTo(tx,ty);g.lineTo(tx-Math.cos(a-.45)*24,ty-Math.sin(a-.45)*24);g.lineTo(tx-Math.cos(a+.45)*24,ty-Math.sin(a+.45)*24);g.fill();g.restore()}
+function tally(){const m=i=>units.reduce((n,s)=>n+(s.side===i&&!s.dead&&!s.rout?s.hp/100*s.u.men:0),0);const a=m(0),b=m(1);
+ $('#nb').textContent=`${sides[0]} ${fmt(a)}`;$('#nr').textContent=`${sides[1]} ${fmt(b)}`;const p=strength(0),q=strength(1);$('#barB').style.width=(100*p/(p+q||1))+'%'}
+
+function ui(){
+ $('#title').textContent=`${cur[1]} · ${cur[2]}`;
+ document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
+ const P=$('#pane'),top=P.scrollTop;P.innerHTML='';
+ const el=(tag,html,parent=P)=>{const e=document.createElement(tag);e.innerHTML=html||'';parent.appendChild(e);return e};
+ if(tab==='battles'){
+  el('p','Pick a battle, then press Begin. Forces are scaled down and simplified, so treat the numbers as a sketch. History\'s edge boosts whoever really won; switch it off for an even test of the troops.');
+  let last='';B.forEach(b=>{if(b[0]!==last){last=b[0];el('h3',last)}
+   const x=el('button',`${b[1]} <small>${b[2]}</small>`);x.style.cssText='display:flex;justify-content:space-between;gap:8px;width:100%;margin:2px 0;text-align:left';x.setAttribute('aria-pressed',b===cur);x.onclick=()=>load(b)});
+ } else {
+  const side=tab==='blue'?0:1;
+  el('p',`<b class="${side?'r':'b'}">${sides[side]}</b>. Each block is one formation. Add with +, or tap a unit name and then tap the map.`);
+  el('h3','Battle plan');const o=el('div');o.className='chips';
+  [['charge','Charge'],['hold','Hold ground'],['flank','Flank']].forEach(([k,n])=>{const x=el('button',n,o);x.setAttribute('aria-pressed',orders[side]===k);x.onclick=()=>{orders[side]=k;ui()}});
+  el('h3','Quick muster');const q=el('div');q.className='chips';
+  el('button','Clear',q).onclick=()=>{army=army.filter(a=>a.side!==side);reset()};
+  el('button','Double',q).onclick=()=>{const m=army.filter(a=>a.side===side);if(m.length<=40){army.push(...m.map(a=>({...a})));deploy(side);reset()}else log('That is as many as the table holds.')};
+  el('button','Random army',q).onclick=()=>{army=army.filter(a=>a.side!==side);const e=ERAS[Math.random()*4|0][1];for(let i=0;i<14;i++)army.push({t:e[Math.random()*e.length|0],side});deploy(side);reset()};
+  const s=el('select');s.id='copy';s.setAttribute('aria-label','Borrow a historical army');el('option','Borrow a historical army…',s).value='';
+  B.forEach((b,i)=>[3,4].forEach(k=>el('option',`${b[4-4+k]} at ${b[1]} (${b[2]})`,s).value=i+','+k));
+  s.onchange=()=>{if(!s.value)return;const[i,k]=s.value.split(',').map(Number);army=army.filter(a=>a.side!==side).concat(parse(B[i][k+2],side));sides[side]=B[i][k];deploy(side);reset()};
+  ERAS.forEach(([name,ids])=>{el('h3',name);ids.forEach(id=>{const t=U[id],r=el('div');r.className='row';
+   const c=el('canvas','',r);c.width=68;c.height=44;const x=c.getContext('2d');x.scale(2,2);x.translate(17,11);x.strokeStyle=COL[side];x.lineWidth=1.5;x.strokeRect(-16,-10,32,20);icon(x,t.icon,COL[side]);
+   const n=el('button',`${t.name}<small>${t.note} · ${t.men} per block</small>`,r);n.style.cssText='text-align:left;border:0;background:'+(placeType&&placeType.t===id&&placeType.side===side?'var(--line)':'none');
+   n.onclick=()=>{placeType=placeType&&placeType.t===id&&placeType.side===side?null:{t:id,side};ui()};
+   const st=el('div','',r);st.className='step';const count=army.filter(a=>a.side===side&&a.t===id).length;
+   const minus=el('button','−',st);minus.setAttribute('aria-label','Remove '+t.name);el('b',count,st);const plus=el('button','+',st);plus.setAttribute('aria-label','Add '+t.name);
+   minus.onclick=()=>{const i=army.map(a=>a.side===side&&a.t===id).lastIndexOf(true);if(i>=0){army.splice(i,1);reset()}};
+   plus.onclick=()=>{if(army.filter(a=>a.side===side).length>=80)return log('That is as many as the table holds.');army.push({t:id,side});deploy(side);reset()};
+  })});
+ }
+ P.scrollTop=top;tally()}
+
+function pos(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*640/r.height]}
+cv.onpointerdown=e=>{const[x,y]=pos(e);
+ const s=units.find(s=>!s.dead&&!s.rout&&Math.hypot(s.x-x,s.y-y)<22);
+ if(s&&!over){drag={s};cv.setPointerCapture(e.pointerId)}
+ else if(placeType&&!started){army.push({...placeType,x,y});reset()}};
+cv.onpointermove=e=>{if(!drag)return;const p=pos(e);if(started)drag.to=p;else{drag.s.x=drag.s.a.x=p[0];drag.s.y=drag.s.a.y=p[1]}};
+cv.onpointerup=cv.onpointercancel=()=>{if(drag&&started&&drag.to&&!drag.s.dead)drag.s.order=drag.to;drag=null};
+$('#go').onclick=()=>{if(over)reset();
+ if(!started){if(![0,1].every(i=>army.some(a=>a.side===i)))return log('Both sides need at least one unit.');started=true;running=true;log('The battle begins. Drag from any block to give it a marching order.')}
+ else running=!running;
+ $('#go').textContent=running?'Pause':'Resume'};
+$('#edge').onclick=e=>{edgeOn=!edgeOn;e.target.setAttribute('aria-pressed',edgeOn);e.target.textContent="History's edge: "+(edgeOn?'on':'off')};
+$('#reset').onclick=()=>reset();
+$('#tidy').onclick=()=>{deploy(0);deploy(1);reset()};
+$('#swap').onclick=()=>{army.forEach(a=>a.side=1-a.side);sides={0:sides[1],1:sides[0]};orders={0:orders[1],1:orders[0]};swapped=!swapped;reset();log(`You now command ${sides[0]}.`)};
+document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{speed=+b.dataset.sp;document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;placeType=null;$('#pane').scrollTop=0;ui()});
+function advance(dt){if(running)step(dt);
+ for(const f of fx){f.t-=dt;if(f.k==='shell'&&f.t<=0){
+  for(const e of units)if(!e.dead&&e.side!==f.s.side&&(e===f.tg||e.u.cls!==3)&&Math.hypot(e.x-f.tx,e.y-f.ty)<f.r)hurt(f.s,e,f.dmg*(e===f.tg?1:.5)*(f.s.u.pow[e.u.cls]/(f.s.u.pow[f.tg.u.cls]||1)));
+  fx.push({k:'boom',x:f.tx,y:f.ty,r:f.r*.7,t:.5,m:.5})}}
+ fx=fx.filter(f=>f.t>0)}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(running||over)for(let i=0;i<speed;i++)advance(dt);draw();if(started)tally();requestAnimationFrame(loop)}
+load(cur);requestAnimationFrame(loop);
+</script>
+
+</body></html>
